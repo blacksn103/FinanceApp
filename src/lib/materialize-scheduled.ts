@@ -17,7 +17,8 @@ export function addOneMonth(dateStr: string): string {
 
 /**
  * Materialize any scheduled transactions that are due (nextDate <= today).
- * Creates a pending transaction for each due scheduled entry, then advances or deactivates the template.
+ * Uses optimistic locking: advances nextDate FIRST, then creates the transaction.
+ * This prevents duplicates from concurrent calls (race condition).
  * Returns the number of transactions created.
  */
 export async function materializeScheduled(
@@ -44,7 +45,41 @@ export async function materializeScheduled(
   let created = 0;
 
   for (const template of due) {
-    // Create the real transaction as pending (needs user approval)
+    // Optimistic lock: atomically advance nextDate (or deactivate) only if it still matches.
+    // If another request already advanced it, this UPDATE affects 0 rows and we skip.
+    let claimed: { id: string }[];
+
+    if (template.frequency === 'monthly') {
+      const nextDateStr = addOneMonth(template.nextDate);
+      claimed = await db
+        .update(scheduledTransactions)
+        .set({ nextDate: nextDateStr, updatedAt: new Date() })
+        .where(
+          and(
+            eq(scheduledTransactions.id, template.id),
+            eq(scheduledTransactions.nextDate, template.nextDate),
+            eq(scheduledTransactions.isActive, true),
+          ),
+        )
+        .returning({ id: scheduledTransactions.id });
+    } else {
+      claimed = await db
+        .update(scheduledTransactions)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(
+          and(
+            eq(scheduledTransactions.id, template.id),
+            eq(scheduledTransactions.nextDate, template.nextDate),
+            eq(scheduledTransactions.isActive, true),
+          ),
+        )
+        .returning({ id: scheduledTransactions.id });
+    }
+
+    // If no rows were updated, another request already materialized this one — skip
+    if (claimed.length === 0) continue;
+
+    // Now safe to create the transaction — we own this materialization
     await db.insert(transactions).values({
       budgetId: template.budgetId,
       accountId: template.accountId,
@@ -62,21 +97,6 @@ export async function materializeScheduled(
       createdBy: userId,
     });
     created++;
-
-    if (template.frequency === 'monthly') {
-      // Advance nextDate by 1 month (clamped to last day of target month)
-      const nextDateStr = addOneMonth(template.nextDate);
-      await db
-        .update(scheduledTransactions)
-        .set({ nextDate: nextDateStr, updatedAt: new Date() })
-        .where(eq(scheduledTransactions.id, template.id));
-    } else {
-      // One-time scheduled transaction — deactivate after materializing
-      await db
-        .update(scheduledTransactions)
-        .set({ isActive: false, updatedAt: new Date() })
-        .where(eq(scheduledTransactions.id, template.id));
-    }
   }
 
   return created;

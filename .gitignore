@@ -41,5 +41,3 @@ yarn-error.log*
 next-env.d.ts
 enablebanking-keys/
 deploy.sh
-PLAN.md
-old_gs.gs
