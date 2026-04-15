@@ -17,6 +17,7 @@ import { sendTelegram } from '@/lib/telegram';
 import { buildPayeeTransferMap, lookupTransfer } from '@/lib/auto-categorize';
 import { getEffectiveStartDate } from '@/lib/sync/sync-utils';
 import { findMirrorLink, createMirrorTransaction } from '@/lib/mirror-transactions';
+import { getRatesForMonth, convertCurrency } from '@/lib/exchange-rates';
 
 type SyncConnection = typeof syncConnections.$inferSelect;
 
@@ -81,18 +82,32 @@ async function autoLinkTransfers(budgetId: string) {
 
     // Create counterpart transaction (use destination account's currency)
     const destCurrency = accountCurrencies.get(target.accountId) || txn.currency;
+
+    // Convert amount to destination currency when currencies differ
+    let counterpartAmount = -txn.amount;
+    if (destCurrency !== txn.currency) {
+      const month = String(txn.date).slice(0, 7);
+      const rates = await getRatesForMonth(month);
+      counterpartAmount = convertCurrency(-txn.amount, txn.currency, destCurrency, rates);
+    }
+
     const [counterpart] = await db.insert(transactions).values({
       budgetId,
       accountId: target.accountId,
       date: txn.date,
       payee: txn.payee || `Transfer: ${srcName}`,
       memo: txn.memo,
-      amount: -txn.amount,
+      amount: counterpartAmount,
       currency: destCurrency,
       transferGroupId: tg.id,
       status: 'cleared',
       origin: 'transfer',
     }).returning();
+
+    // Set primaryLegId = synced source leg (the real bank transaction)
+    await db.update(transferGroups)
+      .set({ primaryLegId: txn.id })
+      .where(eq(transferGroups.id, tg.id));
 
     // If counterpart account has a mirror link, create mirror in the other budget
     const mirrorLink = await findMirrorLink(counterpart.accountId);
