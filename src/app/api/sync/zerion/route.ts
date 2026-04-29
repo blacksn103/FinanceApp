@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
       getEffectiveStartDate(connection.lastSyncAt, config.syncStartDate, fullSync === true, 3),
       account.currency,
       session.user.id,
+      fullSync === true,
     );
 
     return NextResponse.json(result);

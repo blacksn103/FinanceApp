@@ -36,6 +36,7 @@ export async function syncZerion(
   syncStartDate: string,
   accountCurrency: string,
   userId: string,
+  fullSync: boolean = false,
 ): Promise<SyncResult> {
   const apiKey = process.env.ZERION_API_KEY;
   if (!apiKey) {
@@ -49,22 +50,9 @@ export async function syncZerion(
 
   const client = new ZerionClient(apiKey);
 
-  // 1. Fetch transactions from Zerion
-  const zerionTxs = await client.getWalletTransactions(
-    walletAddress,
-    legitimateAssets,
-    syncStartDate,
-  );
-
-  if (zerionTxs.length === 0) {
-    const result: SyncResult = { created: 0, skipped: 0, errors: 0, processed: 0 };
-    await updateConnectionResult(connectionId, result);
-    return result;
-  }
-
-  // 2. Get existing external IDs for dedup
-  const existing = await db
-    .select({ externalId: transactions.externalId })
+  // Existing IDs + latest tx date for dedup and smart pagination cutoff
+  const existingRows = await db
+    .select({ externalId: transactions.externalId, date: transactions.date })
     .from(transactions)
     .where(
       and(
@@ -73,7 +61,36 @@ export async function syncZerion(
         like(transactions.externalId, 'ZRN:%'),
       ),
     );
-  const existingIds = new Set(existing.map((r) => r.externalId).filter(Boolean));
+  const existingIds = new Set(existingRows.map((r) => r.externalId).filter(Boolean) as string[]);
+  const latestTxDate = existingRows.reduce<string>((max, r) => {
+    const d = r.date as unknown as string;
+    return d && d > max ? d : max;
+  }, '');
+
+  // For incremental sync, never fetch older than the latest tx we already have —
+  // saves Zerion API quota by skipping needless pagination.
+  const effectiveStartDate = !fullSync && latestTxDate && latestTxDate > syncStartDate
+    ? latestTxDate
+    : syncStartDate;
+
+  // Skip pagination once we hit a tx we've already stored (incremental only)
+  const isKnownTxHash = fullSync
+    ? undefined
+    : (hash: string) => existingIds.has(generateExternalId(walletAddress, hash));
+
+  // 1. Fetch transactions from Zerion
+  const zerionTxs = await client.getWalletTransactions(
+    walletAddress,
+    legitimateAssets,
+    effectiveStartDate,
+    isKnownTxHash,
+  );
+
+  if (zerionTxs.length === 0) {
+    const result: SyncResult = { created: 0, skipped: 0, errors: 0, processed: 0 };
+    await updateConnectionResult(connectionId, result);
+    return result;
+  }
 
   // Build payee → category map for auto-categorization
   const categoryMap = await buildPayeeCategoryMap(budgetId);

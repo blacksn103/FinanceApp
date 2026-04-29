@@ -83,6 +83,7 @@ export class ZerionClient {
     walletAddress: string,
     legitimateAssets: string[],
     startDate: string,
+    isKnownTxHash?: (hash: string) => boolean,
   ): Promise<ZerionParsedTransaction[]> {
     const results: ZerionParsedTransaction[] = [];
     const seenHashes = new Set<string>();
@@ -107,16 +108,32 @@ export class ZerionClient {
       pageCount++;
 
       let response: Response | null = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      let attempt = 0;
+      const maxAttempts = 5;
+      while (attempt < maxAttempts) {
         response = await fetch(nextUrl!, {
           method: 'GET',
           headers,
           signal: AbortSignal.timeout(30000),
         });
+
         if (response.status === 429) {
-          const waitSec = (attempt + 1) * 5;
-          console.log(`[zerion] Rate limited, waiting ${waitSec}s (attempt ${attempt + 1}/3)`);
+          const remaining = response.headers.get('ratelimit-remaining');
+          const resetSec = response.headers.get('ratelimit-reset');
+          const retryAfter = response.headers.get('retry-after');
+
+          // Daily quota exhausted — don't waste time retrying
+          if (remaining === '0' && resetSec && Number(resetSec) > 600) {
+            const hours = (Number(resetSec) / 3600).toFixed(1);
+            throw new Error(`Zerion daily quota exhausted, resets in ~${hours}h`);
+          }
+
+          const waitSec = retryAfter && isFinite(Number(retryAfter))
+            ? Math.min(Number(retryAfter), 300)
+            : Math.min(30 * Math.pow(2, attempt), 300);
+          console.log(`[zerion] Rate limited, waiting ${waitSec}s (attempt ${attempt + 1}/${maxAttempts})`);
           await new Promise((resolve) => setTimeout(resolve, waitSec * 1000));
+          attempt++;
           continue;
         }
         break;
@@ -130,10 +147,18 @@ export class ZerionClient {
       const data = (await response.json()) as ZerionResponse;
       const txList = Array.isArray(data.data) ? data.data : [];
 
+      let caughtUp = false;
       for (const tx of txList) {
         const attrs = tx.attributes;
-        const type = attrs.operation_type;
+        const hash = attrs.hash || '';
 
+        // Stop early if we've reached previously-synced territory
+        if (isKnownTxHash && hash && isKnownTxHash(hash)) {
+          caughtUp = true;
+          break;
+        }
+
+        const type = attrs.operation_type;
         if (!type || !['send', 'receive'].includes(type)) continue;
 
         // Check chain
@@ -150,7 +175,7 @@ export class ZerionClient {
         // Check if before start date → stop pagination
         const txDateTime = new Date(dateString + 'T00:00:00Z').getTime();
         if (txDateTime < startDateTime) {
-          nextUrl = null;
+          caughtUp = true;
           break;
         }
 
@@ -174,7 +199,6 @@ export class ZerionClient {
 
         if (!validTransfer) continue;
 
-        const hash = attrs.hash || '';
         if (seenHashes.has(hash)) continue;
         seenHashes.add(hash);
 
@@ -188,6 +212,11 @@ export class ZerionClient {
           recipient: validTransfer.recipient || '',
           chain: chainId,
         });
+      }
+
+      if (caughtUp) {
+        nextUrl = null;
+        break;
       }
 
       nextUrl = data.links?.next || null;
