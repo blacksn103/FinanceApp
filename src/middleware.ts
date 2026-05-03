@@ -14,6 +14,11 @@ export default auth((req) => {
     return NextResponse.next();
   }
 
+  // MCP endpoint authenticates via x-api-key header (handled inside the route).
+  if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
+    return NextResponse.next();
+  }
+
   // Protect cron and export endpoints with secret
   if (pathname.startsWith('/api/cron') || pathname.startsWith('/api/export')) {
     const authHeader = req.headers.get('authorization');
