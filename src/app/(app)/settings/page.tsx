@@ -6,7 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSession } from 'next-auth/react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Key } from 'lucide-react';
+import Link from 'next/link';
 
 function getMonthStr(offset: number): string {
   const now = new Date();
@@ -130,6 +131,23 @@ export default function SettingsPage() {
             <span className="text-muted-foreground">Role</span>
             <span className="capitalize">{session?.user?.role}</span>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>API Keys</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground mb-3">
+            Connect Claude (or any MCP client) to FinanceApp to read and edit transactions via chat.
+          </p>
+          <Link href="/settings/api-keys">
+            <Button variant="outline">
+              <Key className="h-4 w-4 mr-2" />
+              Manage API Keys
+            </Button>
+          </Link>
         </CardContent>
       </Card>
 
