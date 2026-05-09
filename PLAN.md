@@ -9,7 +9,7 @@ Finance tracking app (personal + business), similar to YNAB but without envelope
 - **Framework**: Next.js 14 App Router + TypeScript
 - **UI**: Tailwind CSS + shadcn/ui + Recharts (charts)
 - **ORM**: Drizzle ORM + `@neondatabase/serverless`
-- **DB**: NeonDB PostgreSQL — `postgresql://neondb_owner:REDACTED_DB_PASSWORD@ep-royal-cherry-aiquf8t6-pooler.c-4.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require`
+- **DB**: NeonDB PostgreSQL (connection string in `.env` as `DATABASE_URL`)
 - **Auth**: NextAuth.js v5 (credentials provider, JWT sessions, bcryptjs)
 - **Deploy**: DigitalOcean VPS (REDACTED_IP) — systemd + Nginx + SSL (Let's Encrypt)
 
@@ -388,8 +388,8 @@ All created atomically in a single DB transaction.
 ## Seed Data
 
 ### Users
-- admin@example.com | "Alex Pisarevski" | admin | password: "changeme123"
-- user@example.com | "Al" | user | password: "changeme123"
+- admin@example.com | "Admin User" | admin | password: "changeme123"
+- user@example.com | "Regular User" | user | password: "changeme123"
 
 ### Budgets
 - "Alex Personal" | EUR
