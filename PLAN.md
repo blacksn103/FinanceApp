@@ -11,7 +11,7 @@ Finance tracking app (personal + business), similar to YNAB but without envelope
 - **ORM**: Drizzle ORM + `@neondatabase/serverless`
 - **DB**: NeonDB PostgreSQL (connection string in `.env` as `DATABASE_URL`)
 - **Auth**: NextAuth.js v5 (credentials provider, JWT sessions, bcryptjs)
-- **Deploy**: DigitalOcean VPS (REDACTED_IP) — systemd + Nginx + SSL (Let's Encrypt)
+- **Deploy**: VPS (systemd + Nginx + SSL via Let's Encrypt)
 
 ## Project Structure
 
